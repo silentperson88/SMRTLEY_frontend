@@ -7,14 +7,14 @@ import TableBody from '@mui/material/TableBody'
 import TableCell from '@mui/material/TableCell'
 import TableContainer from '@mui/material/TableContainer'
 import TablePagination from '@mui/material/TablePagination'
-import { Button, Chip, Tooltip, Typography } from '@mui/material'
+import { Box, Button, Chip, Tooltip, Typography } from '@mui/material'
 import Profit from '@mui/icons-material/TrendingUp'
 import Loss from '@mui/icons-material/TrendingDown'
 import NextLink from 'next/link'
 import Link from '@mui/material/Link'
 
 interface Column {
-  id: 'srNo' | 'name' | 'token' | 'ltp' | 'open' | 'high' | 'low' | 'close' | 'status' | 'action'
+  id: 'srNo' | 'name' | 'classification' | 'liquidity' | 'token' | 'ltp' | 'open' | 'high' | 'low' | 'close' | 'status' | 'action'
   label: string
   minWidth?: number
   align?: 'left' | 'right' | 'center'
@@ -23,7 +23,9 @@ interface Column {
 
 const columns: readonly Column[] = [
   { id: 'srNo', label: 'Sr. No.' },
-  { id: 'name', label: 'Name', align: 'left' },
+  { id: 'name', label: 'Name', align: 'left', minWidth: 180 },
+  { id: 'classification', label: 'Tier & Cap', align: 'left', minWidth: 165 },
+  { id: 'liquidity', label: '20D Liquidity', align: 'left', minWidth: 145 },
   { id: 'token', label: 'Token', align: 'center' },
   { id: 'ltp', label: 'LTP', align: 'center' },
   { id: 'open', label: 'Open', align: 'center' },
@@ -31,10 +33,10 @@ const columns: readonly Column[] = [
   { id: 'low', label: 'Low', align: 'center' },
   { id: 'close', label: 'Close', align: 'center' },
   { id: 'status', label: 'Status', minWidth: 40, align: 'center' },
-  { id: 'action', label: 'Action', minWidth: 170, align: 'center' }
+  { id: 'action', label: 'Action', minWidth: 210, align: 'center' }
 ]
 
-interface Data {
+export interface LiveStockRow {
   master_id?: string
   id: string
   name: string
@@ -51,6 +53,13 @@ interface Data {
   hasHistoryData?: boolean
   historyDataFromDate?: string | null
   historyDataToDate?: string | null
+  universe_tier?: string | null
+  market_cap_category?: string | null
+  market_cap_cr?: number | null
+  traded_days_20d?: number | null
+  avg_daily_turnover_20d?: number | null
+  is_algo_tradable?: boolean
+  screener_status?: string | null
 }
 
 const toDateOnly = (value?: string | null) => {
@@ -60,9 +69,28 @@ const toDateOnly = (value?: string | null) => {
   return text
 }
 
+const formatCapCr = (cap?: number | null) => {
+  if (cap == null || !Number.isFinite(Number(cap)) || Number(cap) <= 0) return null
+  const num = Number(cap)
+  if (num >= 1000) return `Rs ${(num / 1000).toFixed(1)}k Cr`
+
+  return `Rs ${num.toFixed(0)} Cr`
+}
+
+const formatTurnover = (turnover?: number | null) => {
+  if (turnover == null || !Number.isFinite(Number(turnover))) return '-'
+  const num = Number(turnover)
+  if (num >= 1e7) return `Rs ${(num / 1e7).toFixed(2)} Cr/d`
+  if (num >= 1e5) return `Rs ${(num / 1e5).toFixed(1)} L/d`
+
+  return `Rs ${Math.round(num).toLocaleString('en-IN')}/d`
+}
+
 interface RawFormat {
   srNo: JSX.Element
   name: JSX.Element
+  classification: JSX.Element
+  liquidity: JSX.Element
   token: JSX.Element
   ltp: JSX.Element
   open: JSX.Element
@@ -82,8 +110,8 @@ const TableStickyHeader = ({
   isLoadingMore,
   asOfDate
 }: {
-  rawStocksData: Data[]
-  handleFetchHistory: (stock: Data) => void
+  rawStocksData: LiveStockRow[]
+  handleFetchHistory: (stock: LiveStockRow) => void
   handleViewEod: (id: string) => void
   onReachEnd: () => void
   hasMore: boolean
@@ -97,7 +125,10 @@ const TableStickyHeader = ({
   useEffect(() => {
     const temp: RawFormat[] = rawStocksData.map(
       (
-        {
+        row: LiveStockRow,
+        index: number
+      ) => {
+        const {
           name,
           symbol,
           token,
@@ -111,10 +142,16 @@ const TableStickyHeader = ({
           master_id,
           hasHistoryData,
           historyDataFromDate,
-          historyDataToDate
-        }: Data,
-        index: number
-      ) => {
+          historyDataToDate,
+          universe_tier,
+          market_cap_category,
+          market_cap_cr,
+          traded_days_20d,
+          avg_daily_turnover_20d,
+          is_algo_tradable,
+          screener_status
+        } = row
+
         const normalizedAsOfDate = toDateOnly(asOfDate)
         const normalizedHistoryToDate = toDateOnly(historyDataToDate)
         const isHistoryUpToAsOf =
@@ -122,6 +159,10 @@ const TableStickyHeader = ({
           Boolean(normalizedHistoryToDate) &&
           Boolean(normalizedAsOfDate) &&
           normalizedHistoryToDate! >= normalizedAsOfDate!
+
+        const tierLabel = universe_tier || 'CORE_EQUITY'
+        const capLabel = market_cap_category || 'UNKNOWN'
+        const capCrText = formatCapCr(market_cap_cr)
 
         return {
           srNo: <Typography>{index + 1}</Typography>,
@@ -131,8 +172,6 @@ const TableStickyHeader = ({
                 pathname: `/stock-fundamental/${encodeURIComponent(symbol || name)}`
               }}
               passHref
-
-              // target='_blank'
             >
               <Link
                 style={{
@@ -141,10 +180,52 @@ const TableStickyHeader = ({
                   alignItems: 'start'
                 }}
               >
-                <Typography>{name}</Typography>
+                <Typography fontWeight={600}>{name}</Typography>
                 <Typography variant='caption'>{symbol}</Typography>
               </Link>
             </NextLink>
+          ),
+          classification: (
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75, alignItems: 'flex-start' }}>
+              <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap' }}>
+                <Chip
+                  label={tierLabel}
+                  size='small'
+                  color={tierLabel === 'CORE_EQUITY' ? 'primary' : tierLabel === 'ETF' ? 'info' : 'default'}
+                  variant='outlined'
+                />
+                {capLabel !== 'UNKNOWN' && (
+                  <Chip
+                    label={capLabel.replace('_CAP', '')}
+                    size='small'
+                    color={
+                      capLabel === 'LARGE_CAP'
+                        ? 'success'
+                        : capLabel === 'MID_CAP'
+                          ? 'secondary'
+                          : 'warning'
+                    }
+                    variant='outlined'
+                  />
+                )}
+              </Box>
+              <Typography variant='caption' color='text.secondary'>
+                {capCrText ? `MCap: ${capCrText}` : 'MCap: -'} | Screener: {screener_status || 'PENDING'}
+              </Typography>
+            </Box>
+          ),
+          liquidity: (
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, alignItems: 'flex-start' }}>
+              <Chip
+                label={is_algo_tradable ? 'Algo Eligible' : 'Not Filtered'}
+                size='small'
+                color={is_algo_tradable ? 'success' : 'default'}
+                variant={is_algo_tradable ? 'filled' : 'outlined'}
+              />
+              <Typography variant='caption' color='text.secondary'>
+                {traded_days_20d != null ? `${traded_days_20d}/20d` : '-'} | {formatTurnover(avg_daily_turnover_20d)}
+              </Typography>
+            </Box>
           ),
           token: (
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'start' }}>
@@ -172,7 +253,7 @@ const TableStickyHeader = ({
                 <>
                   {hasHistoryData && (
                     <Tooltip
-                      title={`History available till ${historyDataToDate || '-'} but missing till As Of ${asOfDate}`}
+                      title={`History: ${historyDataFromDate || '-'} to ${historyDataToDate || '-'} (As Of ${asOfDate})`}
                       arrow
                       placement='top'
                     >
@@ -186,30 +267,12 @@ const TableStickyHeader = ({
                   )}
                   <Button
                     variant='contained'
+                    size='small'
                     color='primary'
                     style={{ color: '#ffffff' }}
-                    onClick={() =>
-                      handleFetchHistory({
-                        master_id,
-                        id: master_id || '',
-                        name,
-                        symbol,
-                        token,
-                        exchange,
-                        ltp,
-                        open,
-                        high,
-                        low,
-                        close,
-                        percentChange,
-                        status: '',
-                        hasHistoryData,
-                        historyDataFromDate,
-                        historyDataToDate
-                      })
-                    }
+                    onClick={() => handleFetchHistory(row)}
                   >
-                    {hasHistoryData ? 'Fetch Missing EOD' : 'Fetch EOD'}
+                    {hasHistoryData ? 'Fetch Missing' : 'Fetch EOD'}
                   </Button>
                 </>
               )}
@@ -250,7 +313,7 @@ const TableStickyHeader = ({
 
   return (
     <Paper sx={{ width: '100%', overflow: 'hidden' }}>
-      <TableContainer sx={{ maxHeight: 440 }}>
+      <TableContainer sx={{ maxHeight: 520 }}>
         <Table stickyHeader aria-label='sticky table'>
           <TableHead>
             <TableRow>
@@ -276,7 +339,7 @@ const TableStickyHeader = ({
               })
             ) : (
               <TableRow hover role='checkbox' tabIndex={-1} key='noData'>
-                <TableCell colSpan={12} align='center' sx={{ fontSize: '1.875rem' }}>
+                <TableCell colSpan={12} align='center' sx={{ fontSize: '1.25rem' }}>
                   No Data Found
                 </TableCell>
               </TableRow>
