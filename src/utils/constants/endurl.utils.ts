@@ -7,6 +7,7 @@ export const ENDURL = {
 
   // Raw Stock
   GET_RAW_STOCKS: 'ticker/admin/raw-stocks',
+  GET_RAW_STOCKS_SUMMARY: 'ticker/admin/raw-stocks/summary',
   GET_RAW_STOCK_BY_ID: 'ticker/admin/raw-stock/:id',
   POST_RAW_STOCK: 'ticker/admin/raw-stock',
   GET_STOCK_UNIVERSE_AUDIT: 'ticker/admin/stock-universe-audit',

@@ -1,6 +1,6 @@
 // ** MUI Imports
 import Grid from '@mui/material/Grid'
-import Link from '@mui/material/Link'
+import Box from '@mui/material/Box'
 import Card from '@mui/material/Card'
 import CardContent from '@mui/material/CardContent'
 import Typography from '@mui/material/Typography'
@@ -13,6 +13,7 @@ import { useState } from 'react'
 import { InputAdornment, TextField } from '@mui/material'
 import { Magnify } from 'mdi-material-ui'
 import ReviewRawStock from 'src/views/modal/ReviewRawStock'
+import RawStocksSummaryModal from 'src/views/modal/RawStocksSummaryModal'
 import { useMutationSWR, usePaginatedSWR, usePatchSWR } from 'src/hooks/swr/swrhooks'
 import { ENDURL } from 'src/utils/constants/endurl.utils'
 import { mutate } from 'swr'
@@ -80,6 +81,7 @@ const MUITable = () => {
   const page = 1
   const limit = 50
   const [openReviewModal, setOpenReviewModal] = useState<reviewModal>(intialliveStockData)
+  const [openSummaryModal, setOpenSummaryModal] = useState<boolean>(false)
   const [stockId, setStockId] = useState<string>('')
   const [searchValue, setSearchValue] = useState<string>('')
   const [newRawStock, setNewRawStock] = useState<createRawStockBody>({
@@ -192,12 +194,24 @@ const MUITable = () => {
   return (
     <Grid container spacing={6}>
       <Grid item xs={12}>
-        <Typography variant='h5'>
-          <Link href='https://mui.com/components/tables/' target='_blank'>
-            MUI Tables
-          </Link>
-        </Typography>
-        <Typography variant='body2'>Search by name, symbol, token</Typography>
+        <Box
+          sx={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 3,
+            mb: 2
+          }}
+        >
+          <Box>
+            <Typography variant='h5'>Raw Stocks</Typography>
+            <Typography variant='body2'>Search by name, symbol, token</Typography>
+          </Box>
+          <Button variant='outlined' onClick={() => setOpenSummaryModal(true)}>
+            Raw Stock Types
+          </Button>
+        </Box>
         <TextField
           size='small'
           sx={{ '& .MuiOutlinedInput-root': { borderRadius: 4 } }}
@@ -303,6 +317,7 @@ const MUITable = () => {
           isLoading={isMutating}
         />
       )}
+      <RawStocksSummaryModal open={openSummaryModal} onClose={() => setOpenSummaryModal(false)} />
     </Grid>
   )
 }
