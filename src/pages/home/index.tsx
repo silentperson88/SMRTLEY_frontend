@@ -20,9 +20,6 @@ import AccountBalanceWalletIcon from '@mui/icons-material/AccountBalanceWallet'
 import PsychologyIcon from '@mui/icons-material/Psychology'
 import RocketLaunchIcon from '@mui/icons-material/RocketLaunch'
 import GroupsIcon from '@mui/icons-material/Groups'
-import PlayCircleOutlineIcon from '@mui/icons-material/PlayCircleOutline'
-import InstagramIcon from '@mui/icons-material/Instagram'
-import FacebookIcon from '@mui/icons-material/Facebook'
 import AutoGraphIcon from '@mui/icons-material/AutoGraph'
 import CandlestickChartIcon from '@mui/icons-material/CandlestickChart'
 import ShieldIcon from '@mui/icons-material/Shield'
@@ -514,31 +511,23 @@ const HomePage = () => {
         </Card>
       </Grid>
 
-      <Grid item xs={12} md={6}>
-        <Card sx={{ borderRadius: 3, height: '100%' }}>
+      <Grid item xs={12}>
+        <Card sx={{ borderRadius: 3 }}>
           <CardContent sx={{ p: 5 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
               <GroupsIcon sx={{ mr: 1.5, color: 'primary.main' }} />
-              <Typography variant='h6'>Refer Us For Motivation</Typography>
+              <Typography variant='h6'>Explore Stock Market Modules</Typography>
             </Box>
             <Typography variant='body2' color='text.secondary' sx={{ mb: 3 }}>
-              If you like what we are building, refer Run4Dream to your friends and community.
+              Jump straight to live market tracking, fundamentals screeners, EOD trend analysis, or BSE corporate announcements.
             </Typography>
-            <Button variant='contained'>Refer Run4Dream</Button>
-          </CardContent>
-        </Card>
-      </Grid>
-
-      <Grid item xs={12} md={6}>
-        <Card sx={{ borderRadius: 3, height: '100%' }}>
-          <CardContent sx={{ p: 5 }}>
-            <Typography variant='h6' sx={{ mb: 2 }}>
-              Follow Us: Run4Dream
-            </Typography>
-            <Stack direction='row' spacing={1.5}>
-              <Chip icon={<PlayCircleOutlineIcon />} label='YouTube' />
-              <Chip icon={<InstagramIcon />} label='Instagram' />
-              <Chip icon={<FacebookIcon />} label='Facebook' />
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+              <Button variant='contained' onClick={() => router.push('/fundamentals')}>
+                Fundamentals Screener
+              </Button>
+              <Button variant='outlined' onClick={() => router.push('/bse-news')}>
+                BSE Announcements
+              </Button>
             </Stack>
           </CardContent>
         </Card>

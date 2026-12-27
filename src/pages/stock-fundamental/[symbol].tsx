@@ -24,6 +24,7 @@ import { ENDURL } from 'src/utils/constants/endurl.utils'
 import { useEffect, useState } from 'react'
 import CompanyStatisticsCard from 'src/views/stock-fundamentals/companyStatics'
 import ProsCons from 'src/views/stock-fundamentals/prosCons'
+import PeersComparisonCard, { StructuredPeersData } from 'src/views/components/PeersComparisonCard'
 import FundamentalTable, { TableData, TableDataRow } from 'src/views/stock-fundamentals/FundamentalTable'
 import {
   Box,
@@ -141,9 +142,7 @@ interface FundamentalApiPayload {
     ratios?: FundamentalApiTable
     shareholdings?: FundamentalApiTable
   }
-  peers?: {
-    main_table?: FundamentalPeerTable
-  }
+  peers?: StructuredPeersData
   other_details?: {
     profit_loss?: Record<
       string,
@@ -501,7 +500,7 @@ const Dashboard = () => {
     setBalanceSheet(mapTableFromApi(data.tables?.balance_sheet))
     setCashFlows(mapTableFromApi(data.tables?.cash_flow))
     setRatios(mapTableFromApi(data.tables?.ratios))
-    setPeersTable(mapPeersTableFromApi(data.peers?.main_table))
+    setPeersTable(mapPeersTableFromApi(data.peers?.main_table || undefined))
     setShareholdingTable(mapTableFromApi(data.tables?.shareholdings))
     setGrowthMetricCards(
       Object.values(data.other_details?.profit_loss || {})
@@ -682,12 +681,9 @@ const Dashboard = () => {
             <ProsCons fundamentals={fundamentals} />
           </Grid>
 
-          {peersTable && (
+          {data?.peers && (
             <Grid item xs={12}>
-              <Card>
-                <CardHeader title='Peer Benchmark' titleTypographyProps={{ variant: 'h6', color: 'primary' }} />
-                <FundamentalTable data={peersTable} />
-              </Card>
+              <PeersComparisonCard peers={data.peers} currentSymbol={symbolCode} />
             </Grid>
           )}
 

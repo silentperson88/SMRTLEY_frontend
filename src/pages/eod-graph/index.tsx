@@ -47,7 +47,21 @@ interface EodCandle {
   high: number | string
   low: number | string
   close: number | string
+  adj_close?: number | string | null
+  dma_20?: number | string | null
+  dma_50?: number | string | null
+  dma_200?: number | string | null
+  rsi_14?: number | string | null
   volume?: number | string
+}
+
+interface IndexMasterItem {
+  id: number | string
+  symbol: string
+  name: string
+  exchange: string
+  history_range?: string | null
+  eod_history_status?: string | null
 }
 
 interface ParsedCandle {
@@ -286,6 +300,11 @@ const EodGraphPage = () => {
   const router = useRouter()
   const queryMasterId = String(router.query?.master_id || '').trim()
   const querySymbol = String(router.query?.symbol || '').trim().toUpperCase()
+  const queryIndexSymbol = String(router.query?.index_symbol || '').trim()
+  const [assetType, setAssetType] = useState<'stock' | 'index'>(queryIndexSymbol ? 'index' : 'stock')
+  const [indices, setIndices] = useState<IndexMasterItem[]>([])
+  const [selectedIndexSymbol, setSelectedIndexSymbol] = useState<string>(queryIndexSymbol || 'Nifty 50')
+  const [isIndicesLoading, setIsIndicesLoading] = useState(false)
   const [stocks, setStocks] = useState<ActiveStock[]>([])
   const [isStocksLoading, setIsStocksLoading] = useState(false)
   const [isCandlesLoading, setIsCandlesLoading] = useState(false)
@@ -342,8 +361,46 @@ const EodGraphPage = () => {
     () => stocks.find(stock => String(stock.master_id) === String(selectedMasterId)) || null,
     [stocks, selectedMasterId]
   )
+  const selectedIndex = useMemo(() => {
+    const clean = (s?: string) => String(s || '').toUpperCase().replace(/[^A-Z0-9]+/g, '')
+    const needle = clean(selectedIndexSymbol)
+
+    return indices.find(idx => clean(idx.symbol) === needle) || indices[0] || null
+  }, [indices, selectedIndexSymbol])
 
   useEffect(() => {
+    if (queryIndexSymbol) {
+      setAssetType('index')
+      setSelectedIndexSymbol(queryIndexSymbol)
+    }
+  }, [queryIndexSymbol])
+
+  useEffect(() => {
+    let active = true
+
+    const loadIndices = async () => {
+      try {
+        setIsIndicesLoading(true)
+        const res = await axiosInstance.get(ENDURL.GET_INDICES)
+        if (!active) return
+        const rows: IndexMasterItem[] = Array.isArray(res?.data?.data) ? res.data.data : []
+        setIndices(rows)
+      } catch {
+        // non-blocking if indices empty
+      } finally {
+        if (active) setIsIndicesLoading(false)
+      }
+    }
+
+    loadIndices()
+
+    return () => {
+      active = false
+    }
+  }, [])
+
+  useEffect(() => {
+    if (assetType !== 'stock') return
     let active = true
 
     const loadStocks = async () => {
@@ -388,9 +445,17 @@ return merged[0]?.master_id ? String(merged[0].master_id) : ''
     return () => {
       active = false
     }
-  }, [debouncedSearchInput, queryMasterId, querySymbol, selectedStock?.master_id, selectedStock?.name, selectedStock?.symbol, selectedStock?.historyDataFromDate, selectedStock?.historyDataToDate])
+  }, [assetType, debouncedSearchInput, queryMasterId, querySymbol, selectedStock?.master_id, selectedStock?.name, selectedStock?.symbol, selectedStock?.historyDataFromDate, selectedStock?.historyDataToDate])
 
   useEffect(() => {
+    if (assetType === 'index') {
+      if (!selectedIndex?.symbol) return
+      const nextIndexQuery = { index_symbol: String(selectedIndex.symbol) }
+      if (String(router.query.index_symbol || '') === nextIndexQuery.index_symbol) return
+      router.replace({ pathname: '/eod-graph', query: nextIndexQuery }, undefined, { shallow: true })
+
+      return
+    }
     if (!selectedStock?.master_id) return
 
     const nextQuery = {
@@ -403,16 +468,54 @@ return merged[0]?.master_id ? String(merged[0].master_id) : ''
     }
 
     router.replace({ pathname: '/eod-graph', query: nextQuery }, undefined, { shallow: true })
-  }, [router, selectedStock?.master_id, selectedStock?.symbol])
+  }, [assetType, router, selectedIndex?.symbol, selectedStock?.master_id, selectedStock?.symbol])
 
   useEffect(() => {
+    if (assetType !== 'stock') return
     if (!selectedStock?.historyDataFromDate || !selectedStock?.historyDataToDate) return
     setCustomFromDate(selectedStock.historyDataFromDate)
     setCustomToDate(selectedStock.historyDataToDate)
     setCustomRangeError('')
-  }, [selectedStock?.master_id, selectedStock?.historyDataFromDate, selectedStock?.historyDataToDate])
+  }, [assetType, selectedStock?.master_id, selectedStock?.historyDataFromDate, selectedStock?.historyDataToDate])
 
   useEffect(() => {
+    if (assetType === 'index') {
+      if (!selectedIndex?.symbol) return
+      let active = true
+
+      const loadIndexCandles = async () => {
+        try {
+          setError('')
+          setIsCandlesLoading(true)
+          const url = ENDURL.GET_INDEX_EOD.replace(':symbol', encodeURIComponent(selectedIndex.symbol))
+          const res = await axiosInstance.get(url, {
+            params: { exchange: selectedIndex.exchange, limit: 5000 }
+          })
+          if (!active) return
+          const rows: EodCandle[] = Array.isArray(res?.data?.data?.candles) ? res.data.data.candles : []
+          setAllCandles(rows)
+          if (rows.length) {
+            const firstIso = candleDateToIso(rows[0].trade_date)
+            const lastIso = candleDateToIso(rows[rows.length - 1].trade_date)
+            if (firstIso) setCustomFromDate(firstIso)
+            if (lastIso) setCustomToDate(lastIso)
+          }
+        } catch (e: any) {
+          if (!active) return
+          setError(e?.response?.data?.message || 'Failed to load index EOD candles')
+          setAllCandles([])
+        } finally {
+          if (active) setIsCandlesLoading(false)
+        }
+      }
+
+      loadIndexCandles()
+
+      return () => {
+        active = false
+      }
+    }
+
     if (!selectedStock?.master_id || !selectedStock.historyDataFromDate || !selectedStock.historyDataToDate) return
 
     const loadCandles = async () => {
@@ -435,7 +538,7 @@ return merged[0]?.master_id ? String(merged[0].master_id) : ''
     }
 
     loadCandles()
-  }, [selectedStock?.master_id, selectedStock?.historyDataFromDate, selectedStock?.historyDataToDate])
+  }, [assetType, selectedIndex?.symbol, selectedIndex?.exchange, selectedStock?.master_id, selectedStock?.historyDataFromDate, selectedStock?.historyDataToDate])
 
   const filteredCandles = useMemo(() => {
     if (!allCandles.length) return []
@@ -1738,38 +1841,75 @@ return `${angle.toFixed(1)}°`
       <Grid container spacing={6}>
         <Grid item xs={12}>
           <Card>
-            <CardHeader title='EOD Stock Graph' />
+            <CardHeader title={assetType === 'index' ? 'EOD Index Graph' : 'EOD Stock Graph'} />
             <CardContent>
-              {isStocksLoading && <LinearProgress />}
+              {(isStocksLoading || isIndicesLoading) && <LinearProgress />}
               {!!error && <Alert severity='error'>{error}</Alert>}
-              {!stocks.length && !isStocksLoading ? (
+              {assetType === 'stock' && !stocks.length && !isStocksLoading && !indices.length ? (
                 <Typography variant='body2'>No stock with history data found yet.</Typography>
               ) : (
                 <Box sx={{ display: 'flex', gap: 3, flexWrap: 'wrap', alignItems: 'center', mb: 3 }}>
-                  <Autocomplete
-                    sx={{ minWidth: 360, flex: '1 1 360px', maxWidth: 520 }}
-                    loading={isStocksLoading}
-                    options={stocks}
-                    value={selectedStock}
-                    inputValue={searchInput}
-                    onInputChange={(_, value, reason) => {
-                      if (reason !== 'reset') setSearchInput(value)
-                    }}
-                    onChange={(_, value) => {
-                      setSelectedMasterId(value?.master_id ? String(value.master_id) : '')
-                    }}
-                    getOptionLabel={option => `${option.symbol} - ${option.name}`}
-                    isOptionEqualToValue={(option, value) => String(option.master_id) === String(value.master_id)}
-                    filterOptions={options => options}
-                    renderInput={params => (
-                      <TextField
-                        {...params}
-                        size='small'
-                        label='Search stock'
-                        placeholder='Type symbol or company name'
-                      />
-                    )}
-                  />
+                  <ButtonGroup size='small' variant='outlined'>
+                    <Button
+                      variant={assetType === 'stock' ? 'contained' : 'outlined'}
+                      onClick={() => setAssetType('stock')}
+                    >
+                      Equities
+                    </Button>
+                    <Button
+                      variant={assetType === 'index' ? 'contained' : 'outlined'}
+                      onClick={() => setAssetType('index')}
+                    >
+                      Indices
+                    </Button>
+                  </ButtonGroup>
+
+                  {assetType === 'index' ? (
+                    <Autocomplete
+                      sx={{ minWidth: 320, flex: '1 1 320px', maxWidth: 460 }}
+                      loading={isIndicesLoading}
+                      options={indices}
+                      value={selectedIndex}
+                      onChange={(_, value) => {
+                        if (value?.symbol) setSelectedIndexSymbol(value.symbol)
+                      }}
+                      getOptionLabel={option => `${option.symbol} (${option.exchange})`}
+                      isOptionEqualToValue={(option, value) => String(option.id) === String(value.id)}
+                      renderInput={params => (
+                        <TextField
+                          {...params}
+                          size='small'
+                          label='Select index'
+                          placeholder='Nifty 50, SENSEX, India VIX'
+                        />
+                      )}
+                    />
+                  ) : (
+                    <Autocomplete
+                      sx={{ minWidth: 340, flex: '1 1 340px', maxWidth: 480 }}
+                      loading={isStocksLoading}
+                      options={stocks}
+                      value={selectedStock}
+                      inputValue={searchInput}
+                      onInputChange={(_, value, reason) => {
+                        if (reason !== 'reset') setSearchInput(value)
+                      }}
+                      onChange={(_, value) => {
+                        setSelectedMasterId(value?.master_id ? String(value.master_id) : '')
+                      }}
+                      getOptionLabel={option => `${option.symbol} - ${option.name}`}
+                      isOptionEqualToValue={(option, value) => String(option.master_id) === String(value.master_id)}
+                      filterOptions={options => options}
+                      renderInput={params => (
+                        <TextField
+                          {...params}
+                          size='small'
+                          label='Search stock'
+                          placeholder='Type symbol or company name'
+                        />
+                      )}
+                    />
+                  )}
 
                   <ButtonGroup size='small' variant='outlined'>
                     {(['1M', '1Y', '5Y', 'ALL', 'CUSTOM'] as RangeKey[]).map(btn => (
@@ -2205,6 +2345,10 @@ return
                         <TableCell align='right'>High</TableCell>
                         <TableCell align='right'>Low</TableCell>
                         <TableCell align='right'>Close</TableCell>
+                        <TableCell align='right'>Adj Close</TableCell>
+                        <TableCell align='right'>DMA 20</TableCell>
+                        <TableCell align='right'>DMA 200</TableCell>
+                        <TableCell align='right'>RSI 14</TableCell>
                         <TableCell align='right'>Volume</TableCell>
                       </TableRow>
                     </TableHead>
@@ -2217,12 +2361,24 @@ return
                             <TableCell align='right'>{Number(row.high).toFixed(2)}</TableCell>
                             <TableCell align='right'>{Number(row.low).toFixed(2)}</TableCell>
                             <TableCell align='right'>{Number(row.close).toFixed(2)}</TableCell>
+                            <TableCell align='right'>
+                              {row.adj_close != null ? Number(row.adj_close).toFixed(2) : '-'}
+                            </TableCell>
+                            <TableCell align='right'>
+                              {row.dma_20 != null ? Number(row.dma_20).toFixed(2) : '-'}
+                            </TableCell>
+                            <TableCell align='right'>
+                              {row.dma_200 != null ? Number(row.dma_200).toFixed(2) : '-'}
+                            </TableCell>
+                            <TableCell align='right'>
+                              {row.rsi_14 != null ? Number(row.rsi_14).toFixed(2) : '-'}
+                            </TableCell>
                             <TableCell align='right'>{Number(row.volume || 0).toLocaleString('en-IN')}</TableCell>
                           </TableRow>
                         ))
                       ) : (
                         <TableRow>
-                          <TableCell colSpan={6}>
+                          <TableCell colSpan={10}>
                             <Typography variant='body2' color='text.secondary'>
                               No EOD rows available for the selected range.
                             </Typography>

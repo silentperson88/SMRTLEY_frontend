@@ -109,7 +109,7 @@ interface BulkBuyPayload {
   portfolio_id: string
   active_stock_id: string
   stock_symbol: string
-  type: 'BUY'
+  type: 'BUY' | 'SELL'
   order_type: 'MARKET'
   quantity: number
   price: number

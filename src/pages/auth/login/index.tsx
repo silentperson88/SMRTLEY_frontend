@@ -130,7 +130,6 @@ const LoginPage = () => {
       localStorage.setItem('user', JSON.stringify(res.user))
       router.push({ pathname: '/' })
     } catch (error: unknown) {
-      setValues({ ...values, email: '', password: '' })
       setGeneralError(getErrorMessage(error))
     }
   }
