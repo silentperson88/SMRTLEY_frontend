@@ -9,7 +9,7 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      - name: Build static frontend & refresh gateway via SSH
+      - name: Zero-downtime static frontend build & swap via SSH
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.SERVER_HOST }}
@@ -22,6 +22,10 @@ jobs:
 
             FRONTEND_DIR="/opt/ab/SMRTLEY_frontend"
             BACKEND_DIR="/opt/ab/run4dream"
+            HAD_OUT=0
+            if [ -f "$FRONTEND_DIR/out/index.html" ]; then
+              HAD_OUT=1
+            fi
 
             echo "=== Pulling frontend (development) ==="
             cd "$FRONTEND_DIR"
@@ -29,24 +33,42 @@ jobs:
             git checkout development
             git pull origin development
 
-            echo "=== Installing frontend dependencies ==="
-            npm install
+            echo "=== Installing frontend dependencies (--legacy-peer-deps) ==="
+            npm install --legacy-peer-deps
 
-            echo "=== Building static export (out/) ==="
-            npm run build:export
+            echo "=== Building into staging folder (out_next/) — live site stays up ==="
+            rm -rf out_next out_old
+            npm run build
+            npx next export -o out_next
 
-            echo "=== Stopping standalone frontend PM2 (if present) ==="
+            echo "=== Atomic instant swap (out_next -> out) ==="
+            if [ -d out ]; then
+              mv out out_old
+            fi
+            mv out_next out
+            rm -rf out_old
+
+            echo "=== Cleaning up standalone frontend PM2 (if present) ==="
+            NEED_GATEWAY_RESTART=0
             if pm2 describe run4dream-frontend > /dev/null 2>&1; then
               pm2 delete run4dream-frontend
+              NEED_GATEWAY_RESTART=1
             fi
 
-            echo "=== Restarting backend gateway to serve fresh build ==="
+            if [ "$HAD_OUT" -eq 0 ]; then
+              NEED_GATEWAY_RESTART=1
+            fi
+
+            echo "=== Ensuring backend gateway serves frontend build ==="
             cd "$BACKEND_DIR"
-            if pm2 describe run4dream-backend > /dev/null 2>&1; then
-              FRONTEND_DIST_DIR="$FRONTEND_DIR/out" pm2 restart run4dream-backend --update-env
+            if ! pm2 describe run4dream-backend > /dev/null 2>&1; then
+              FRONTEND_DIST_DIR="../../SMRTLEY_frontend/out" pm2 start npm --name run4dream-backend -- run start:all
+              pm2 save
+            elif [ "$NEED_GATEWAY_RESTART" -eq 1 ]; then
+              FRONTEND_DIST_DIR="../../SMRTLEY_frontend/out" pm2 restart run4dream-backend --update-env
+              pm2 save
             else
-              FRONTEND_DIST_DIR="$FRONTEND_DIR/out" pm2 start npm --name run4dream-backend -- run start:all
+              echo "Gateway already serving out/ — instant zero-downtime swap complete (no restart needed)!"
             fi
 
-            pm2 save
             echo "=== Frontend deploy complete (served from $FRONTEND_DIR/out) ==="
